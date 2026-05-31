@@ -1,0 +1,28 @@
+# Environment & secrets (never commit real credentials)
+.env
+.env.local
+.env.*.local
+
+# Keep .env.example tracked — it must use placeholder values only
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.log
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Frontend build artifacts (root-level safety net)
+frontend/node_modules/
+frontend/.next/
+frontend/out/
