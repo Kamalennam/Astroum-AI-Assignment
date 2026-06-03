@@ -1,12 +1,15 @@
-"""Resolve a user's hierarchy entry point dynamically."""
+"""Resolve a user's hierarchy entry point dynamically from in-memory org cache."""
 
-from backend.database.queries import DatabaseQueries
 from backend.models.user import User
+from backend.pipeline.org_cache import OrgPipelineCache
 
 
-def _department_matches(level_department: str | None, user_department: str | None) -> bool:
+def _department_matches(
+    level_department: str | None,
+    user_department: str | None,
+    org_wide: frozenset[str],
+) -> bool:
     if level_department is None:
-        org_wide = {"admin", "organization", "org", "enterprise", "corporate", None}
         return (user_department or "").lower() in org_wide or user_department is None
     if user_department is None:
         return False
@@ -14,21 +17,25 @@ def _department_matches(level_department: str | None, user_department: str | Non
 
 
 class EntryPointResolver:
-    """Maps a user to their DAG entry point using org hierarchy data."""
+    """Maps a user to their DAG entry point using preloaded hierarchy data."""
 
-    def __init__(self, queries: DatabaseQueries):
-        self.queries = queries
-
-    def resolve(self, user: User) -> str:
-        org_levels = self.queries.get_hierarchy_levels(user.org_id)
+    def resolve(self, user: User, cache: OrgPipelineCache) -> str:
+        org_levels = cache.hierarchy_levels
         if not org_levels:
-            raise ValueError(f"No hierarchy levels for organization {user.org_id}")
+            raise ValueError(
+                f"No hierarchy levels for organization {user.org_id}. "
+                "Add hierarchy_levels rows in Supabase for this department."
+            )
+
+        org_wide = cache.org_wide_departments(user.department)
 
         exact = [
             level
             for level in org_levels
             if level["level_number"] == user.ceiling_level
-            and _department_matches(level.get("department"), user.department)
+            and _department_matches(
+                level.get("department"), user.department, org_wide
+            )
         ]
         if exact:
             exact.sort(key=lambda level: level["id"])
@@ -37,7 +44,9 @@ class EntryPointResolver:
         dept_levels = [
             level
             for level in org_levels
-            if _department_matches(level.get("department"), user.department)
+            if _department_matches(
+                level.get("department"), user.department, org_wide
+            )
         ]
         if dept_levels:
             dept_levels.sort(
@@ -48,19 +57,17 @@ class EntryPointResolver:
             )
             return dept_levels[0]["id"]
 
-        org_wide = [
-            level
-            for level in org_levels
-            if level.get("department") is None
+        org_wide_levels = [
+            level for level in org_levels if level.get("department") is None
         ]
-        if org_wide:
-            org_wide.sort(
+        if org_wide_levels:
+            org_wide_levels.sort(
                 key=lambda level: (
                     abs(level["level_number"] - user.ceiling_level),
                     level["level_number"],
                 )
             )
-            return org_wide[0]["id"]
+            return org_wide_levels[0]["id"]
 
         org_levels.sort(key=lambda level: level["level_number"])
         return org_levels[0]["id"]

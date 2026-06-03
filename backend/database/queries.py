@@ -22,6 +22,19 @@ class DatabaseQueries:
         )
         return response.data[0] if response.data else None
 
+    def create_user(self, user: dict[str, Any]) -> dict[str, Any]:
+        response = self.supabase.table("users").insert(user).execute()
+        if not response.data:
+            raise RuntimeError("Failed to create user")
+        return response.data[0]
+
+    def list_users(self, org_id: str | None = None) -> list[dict[str, Any]]:
+        query = self.supabase.table("users").select("*")
+        if org_id:
+            query = query.eq("org_id", org_id)
+        response = query.order("name").execute()
+        return response.data or []
+
     def get_organization(self, org_id: str) -> dict[str, Any] | None:
         response = (
             self.supabase.table("organizations")

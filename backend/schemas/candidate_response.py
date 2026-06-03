@@ -18,7 +18,9 @@ class CandidateNodeResponse(BaseModel):
     type: str
     status: str
     hierarchy_level_id: str | None
+    hierarchy_level: int | None = None
     distance_from_entry: int | None
+    compression_hint: str = "FULL"
     compliance_tags: list[str] = Field(default_factory=list)
     derivability_score: float = 0.0
     immutable: bool = False
@@ -26,6 +28,7 @@ class CandidateNodeResponse(BaseModel):
 
 
 class PipelineTimingResponse(BaseModel):
+    cache_load_ms: float = 0.0
     permission_compile_ms: float
     bfs_ms: float
     zone2_inject_ms: float
@@ -38,6 +41,7 @@ class PipelineTimingResponse(BaseModel):
 
 
 class PipelineFunnelResponse(BaseModel):
+    total_nodes: int
     after_bfs: int
     after_zone2: int
     after_check1: int
@@ -50,8 +54,13 @@ class PipelineFunnelResponse(BaseModel):
 
 class PipelineResponse(BaseModel):
     user: str
+    user_name: str
     role: str
+    department: str
+    ceiling_level: int
     entry_point: str
+    include_zone2: bool = True
+    reachable_hierarchy_ids: list[str] = Field(default_factory=list)
     pipeline_timing: PipelineTimingResponse
     funnel: PipelineFunnelResponse
     candidate_set: list[CandidateNodeResponse]

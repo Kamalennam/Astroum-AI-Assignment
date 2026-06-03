@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from backend.models.user import User
+from backend.pipeline.role_policy import resolve_role_rule
 
 
 @dataclass(frozen=True)
@@ -22,8 +23,7 @@ class PermissionContext:
 
     @property
     def role_rule(self) -> dict[str, Any]:
-        rules = self.permission_rules
-        return dict(rules.get(self.role, rules.get("DEFAULT", {})))
+        return resolve_role_rule(self.role, self.org_config)
 
     @property
     def deny_title_keywords(self) -> list[str]:
@@ -61,11 +61,18 @@ class PermissionCompiler:
         permissions: PermissionContext,
         level_number: int | None,
     ) -> bool:
-        """User may read nodes at hierarchy levels up to their ceiling (inclusive)."""
+        """
+        Level access follows users.role (see role_policy.level_filter_for_role).
+
+        Optional organizations.config.permission_rules may override level_filter.
+        """
         if permissions.unrestricted:
             return True
         if level_number is None:
             return True
+        level_filter = permissions.role_rule.get("level_filter")
+        if level_filter == "min_authority":
+            return level_number >= permissions.ceiling_level
         return level_number <= permissions.ceiling_level
 
     @staticmethod

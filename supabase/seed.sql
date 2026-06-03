@@ -1,33 +1,18 @@
 -- ============================================================
+-- BOOTSTRAP DATA ONLY (run once in Supabase SQL Editor)
+-- The running API never reads this file. It loads live rows via Supabase.
+-- Pipeline rules: users.role, users.ceiling_level, users.compliance_clearance,
+-- organizations.config (optional overrides), hierarchy_levels, knowledge_nodes.
+-- ============================================================
+
+-- ============================================================
 -- ORGANIZATION
 -- ============================================================
 
+-- Org config: optional numeric knobs only. Rules come from users.role + DB rows at runtime.
 INSERT INTO organizations (id, name, segment, config) VALUES
 ('supra', 'Supra Multi-Specialty Hospital', 'hospital',
- '{
-   "derivability_threshold": 0.7,
-   "candidate_limit": 25,
-   "admin_candidate_limit": 40,
-   "token_budget": 4000,
-   "permission_rules": {
-     "VIEWER": {
-       "deny_title_keywords": ["budget", "vendor", "salary", "expansion", "restructuring"]
-     },
-     "EDITOR": {
-       "deny_title_keywords": ["salary", "expansion", "restructuring"]
-     },
-     "HOD": {
-       "deny_title_keywords": ["salary", "restructuring"]
-     },
-     "QUALITY": {},
-     "AUDITOR": {},
-     "ADMIN": {
-       "unrestricted": true,
-       "candidate_limit": 40
-     },
-     "DEFAULT": {}
-   }
- }');
+ '{"derivability_threshold": 0.7, "candidate_limit": 25, "admin_candidate_limit": 40, "token_budget": 4000}');
 
 -- ============================================================
 -- 15-LEVEL HIERARCHY (DAG STRUCTURE)
@@ -68,7 +53,11 @@ INSERT INTO hierarchy_levels (id, org_id, level_number, level_name, department, 
 ('HL-08-POST-TKR', 'supra', 8, 'Post-TKR Protocol Area', 'ortho', '{"HL-05-ORTHO", "HL-05-SURG"}', 1),
 
 -- Zone 2: Global (hospital-wide, bypass BFS but go through 5 checks)
-('HL-GLOBAL', 'supra', 3, 'Global Constraints', NULL, '{"HL-01"}', 2);
+('HL-GLOBAL', 'supra', 3, 'Global Constraints', NULL, '{"HL-01"}', 2),
+
+-- Cross-cutting departments (surprise-user entry points)
+('HL-06-PHARM', 'supra', 6, 'Hospital Pharmacy', 'pharmacy', '{"HL-03-CLIN"}', 1),
+('HL-06-QUAL', 'supra', 6, 'Quality & Compliance', 'quality', '{"HL-03-ADMIN"}', 1);
 
 -- ============================================================
 -- 7 USERS
@@ -76,7 +65,7 @@ INSERT INTO hierarchy_levels (id, org_id, level_number, level_name, department, 
 
 INSERT INTO users (id, org_id, name, role, department, ceiling_level, write_ceiling, compliance_clearance) VALUES
 ('U-PRIYA',  'supra', 'Nurse Priya',       'VIEWER',  'ortho',     10, NULL, '{}'),
-('U-VIKRAM', 'supra', 'Dr. Vikram (HOD)',   'HOD',     'ortho',      5, 5,    '{"MNPI", "CONFIDENTIAL"}'),
+('U-VIKRAM', 'supra', 'Dr. Vikram (HOD)',   'HOD',     'ortho',      4, 4,    '{"MNPI"}'),
 ('U-ANANYA', 'supra', 'Dr. Ananya',         'EDITOR',  'medicine',   8, 8,    '{}'),
 ('U-SHARMA', 'supra', 'Dr. Sharma (HOD)',   'HOD',     'medicine',   4, 4,    '{}'),
 ('U-RAVI',   'supra', 'Pharmacist Ravi',    'VIEWER',  'pharmacy',  12, NULL, '{}'),

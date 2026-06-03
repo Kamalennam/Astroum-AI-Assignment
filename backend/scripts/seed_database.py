@@ -12,8 +12,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 load_dotenv(ROOT / ".env")
+load_dotenv(ROOT / ".env.example", override=False)  # optional SERVICE_ROLE_KEY
 
-from backend.tests.fixtures.seed_loader import load_seed_data  # noqa: E402
+from backend.seed.loader import load_seed_data  # noqa: E402
 from supabase import create_client  # noqa: E402
 
 
@@ -41,6 +42,12 @@ def main() -> None:
     data = load_seed_data()
 
     client = get_client()
+    if not os.getenv("SUPABASE_SERVICE_ROLE_KEY"):
+        print(
+            "\nWARNING: SUPABASE_SERVICE_ROLE_KEY not set. "
+            "Publishable/anon keys are blocked by RLS on INSERT.\n"
+            "Either add service role key to .env, OR run seed.sql in Supabase SQL Editor.\n"
+        )
 
     order = [
         "organizations",
@@ -51,8 +58,19 @@ def main() -> None:
     ]
 
     for table in order:
-        count = seed_table(client, table, data.get(table, []))
-        print(f"  {table}: {count} rows")
+        try:
+            count = seed_table(client, table, data.get(table, []))
+            print(f"  {table}: {count} rows")
+        except Exception as exc:
+            print(f"\nFAILED on {table}: {exc}")
+            print(
+                "\nFix: Supabase Dashboard → SQL Editor → run in order:\n"
+                "  1) supabase/schema.sql\n"
+                "  2) supabase/seed.sql\n"
+                "  3) supabase/policies.sql\n"
+                "\nOr set SUPABASE_SERVICE_ROLE_KEY in .env and re-run this script."
+            )
+            raise SystemExit(1) from exc
 
     # Verify
     users = client.table("users").select("id").execute()

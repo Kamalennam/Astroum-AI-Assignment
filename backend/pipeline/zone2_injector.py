@@ -1,27 +1,22 @@
-"""Inject Zone-2 global knowledge nodes after BFS collection."""
+"""Inject Zone-2 global knowledge nodes after BFS collection (in-memory)."""
 
-from backend.database.queries import DatabaseQueries
+from backend.pipeline.org_cache import OrgPipelineCache
 
 
 class Zone2Injector:
     """Injects all zone=2 knowledge nodes; they bypass BFS but pass all filters."""
 
-    def __init__(self, queries: DatabaseQueries):
-        self.queries = queries
-
     def inject(
         self,
         nodes: list[dict],
         node_distances: dict[str, int],
-        org_id: str,
+        cache: OrgPipelineCache,
     ) -> tuple[list[dict], dict[str, int]]:
         merged: dict[str, dict] = {node["id"]: node for node in nodes}
         distances = dict(node_distances)
-
-        zone2_nodes = self.queries.get_zone2_knowledge_nodes(org_id)
         max_distance = max(distances.values(), default=0)
 
-        for node in zone2_nodes:
+        for node in cache.zone2_nodes:
             node_id = node["id"]
             if node_id not in merged:
                 merged[node_id] = node

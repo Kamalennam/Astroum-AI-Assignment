@@ -3,17 +3,18 @@
 import logging
 import os
 
-from dotenv import load_dotenv
+import backend.config  # noqa: F401 — loads PROJECT_ROOT/.env before other imports
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.database.factory import create_queries
+from backend.database.supabase_client import get_key_mode
 from backend.schemas.candidate_response import PipelineResponse
 from backend.schemas.pipeline_request import PipelineRunRequest
+from backend.schemas.user_request import UserCreateRequest
 from backend.services.pipeline_service import PipelineService
 from backend.services.user_service import UserService
 
-load_dotenv()
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
@@ -38,43 +39,64 @@ user_service = UserService(queries=_queries)
 
 @app.on_event("startup")
 async def startup_event():
-    data_source = (
-        "supabase"
-        if _queries.__class__.__name__ == "DatabaseQueries"
-        else "in-memory-seed"
-    )
-    logger.info("Pipeline data source: %s", data_source)
+    counts = _table_counts()
+    logger.info("Astroum Rules Engine — Supabase only. Row counts: %s", counts)
+
+
+def _table_counts() -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for table in ("users", "hierarchy_levels", "knowledge_nodes", "organizations"):
+        try:
+            result = (
+                _queries.supabase.table(table)
+                .select("id", count="exact")
+                .limit(1)
+                .execute()
+            )
+            counts[table] = int(result.count or 0)
+        except Exception:
+            counts[table] = -1
+    return counts
 
 
 @app.get("/health")
 async def health_check():
-    data_source = (
-        "supabase"
-        if _queries.__class__.__name__ == "DatabaseQueries"
-        else "in-memory-seed"
-    )
-    user_count = 0
-    try:
-        if data_source == "supabase":
-            result = _queries.supabase.table("users").select("id", count="exact").execute()
-            user_count = result.count or 0
-        else:
-            user_count = len(_queries._seed.get("users", []))
-    except Exception:
-        pass
+    counts = _table_counts()
+    user_count = counts.get("users", 0)
+    supabase_empty = user_count == 0
 
     return {
-        "status": "ok",
+        "status": "degraded" if supabase_empty else "ok",
         "service": "Astroum AI Rules Engine",
-        "data_source": data_source,
+        "data_source": "supabase",
         "users_loaded": user_count,
+        "table_counts": counts,
+        "supabase_url": os.getenv("SUPABASE_URL"),
+        "supabase_key_mode": get_key_mode(),
+        "hint": (
+            "Supabase connected but tables are empty. In Supabase SQL Editor run: "
+            "schema.sql → seed.sql → policies.sql (same project as SUPABASE_URL)."
+            if supabase_empty
+            else None
+        ),
     }
+
+
+@app.get("/hierarchy/{org_id}")
+async def get_hierarchy(org_id: str):
+    levels = _queries.get_hierarchy_levels(org_id)
+    if not levels:
+        raise HTTPException(status_code=404, detail=f"No hierarchy for org {org_id}")
+    return sorted(levels, key=lambda level: (level.get("level_number", 0), level.get("id", "")))
 
 
 @app.post("/pipeline/run", response_model=PipelineResponse)
 async def run_pipeline(request: PipelineRunRequest) -> PipelineResponse:
     try:
-        return pipeline_service.run(request.user_id)
+        return pipeline_service.run(
+            request.user_id,
+            include_zone2=request.include_zone2,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:
@@ -93,8 +115,19 @@ async def get_user(user_id: str):
 
 
 @app.get("/users")
-async def list_users():
-    return [user.model_dump() for user in user_service.list_all_users()]
+async def list_users(org_id: str | None = None):
+    return [user.model_dump() for user in user_service.list_all_users(org_id)]
+
+
+@app.post("/users", status_code=201)
+async def create_user(request: UserCreateRequest):
+    try:
+        user = user_service.create_user(request)
+        return user.model_dump()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 @app.get("/")
@@ -105,7 +138,8 @@ async def root():
         "endpoints": {
             "health": "/health",
             "pipeline": "POST /pipeline/run",
-            "users": "/users",
+            "users": "GET/POST /users",
+            "hierarchy": "GET /hierarchy/{org_id}",
         },
     }
 

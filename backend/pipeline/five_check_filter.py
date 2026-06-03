@@ -4,7 +4,6 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
-from backend.database.queries import DatabaseQueries
 from backend.models.user import User
 from backend.pipeline.permission_compiler import PermissionCompiler, PermissionContext
 
@@ -12,15 +11,13 @@ from backend.pipeline.permission_compiler import PermissionCompiler, PermissionC
 class FiveCheckFilter:
     """Applies isolation, compliance, permission, temporal, and derivability checks."""
 
-    def __init__(self, queries: DatabaseQueries):
-        self.queries = queries
-
     def filter_all(
         self,
         nodes: list[dict],
         user: User,
         permissions: PermissionContext,
         derivability_threshold: float,
+        level_number_by_id: dict[str, int] | None = None,
     ) -> tuple[list[dict], dict[str, int], dict[str, float]]:
         timings: dict[str, float] = {}
         counts: dict[str, int] = {"after_bfs": len(nodes)}
@@ -36,7 +33,9 @@ class FiveCheckFilter:
         counts["after_check2"] = len(current)
 
         t0 = time.perf_counter()
-        current = self.check_3_permission(current, permissions)
+        current = self.check_3_permission(
+            current, permissions, level_number_by_id or {}
+        )
         timings["check3_ms"] = (time.perf_counter() - t0) * 1000
         counts["after_check3"] = len(current)
 
@@ -71,23 +70,22 @@ class FiveCheckFilter:
         self,
         nodes: list[dict],
         permissions: PermissionContext,
+        level_number_by_id: dict[str, int],
     ) -> list[dict]:
         filtered: list[dict] = []
-        hierarchy_cache: dict[str, dict | None] = {}
 
         for node in nodes:
             hierarchy_id = node.get("hierarchy_level_id")
-            level_number: int | None = None
-            if hierarchy_id:
-                if hierarchy_id not in hierarchy_cache:
-                    hierarchy_cache[hierarchy_id] = self.queries.get_hierarchy_level(
-                        hierarchy_id
-                    )
-                hierarchy = hierarchy_cache[hierarchy_id]
-                if hierarchy:
-                    level_number = hierarchy.get("level_number")
+            level_number = (
+                level_number_by_id.get(hierarchy_id) if hierarchy_id else None
+            )
 
-            if not PermissionCompiler.can_access_hierarchy(permissions, level_number):
+            # Zone 2 globals sit on a high-authority hierarchy level (e.g. L3) but
+            # must remain visible to department HODs after injection.
+            is_global_zone = int(node.get("zone") or 1) == 2
+            if not is_global_zone and not PermissionCompiler.can_access_hierarchy(
+                permissions, level_number
+            ):
                 continue
             if not PermissionCompiler.can_access_node(
                 permissions,
@@ -130,7 +128,7 @@ class FiveCheckFilter:
         return [
             node
             for node in nodes
-            if float(node.get("derivability_score") or 0) <= threshold
+            if float(node.get("derivability_score") or 0) < threshold
         ]
 
     @staticmethod

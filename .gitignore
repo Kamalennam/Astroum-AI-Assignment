@@ -3,8 +3,6 @@
 .env.local
 .env.*.local
 
-# Keep .env.example tracked — it must use placeholder values only
-
 # Python
 venv/
 .venv/
