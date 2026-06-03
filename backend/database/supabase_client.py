@@ -33,6 +33,13 @@ def _resolve_supabase_key() -> tuple[str, str]:
         )
         return service_role, "service_role"
 
+    if use_service and not service_role:
+        logger.error(
+            "SUPABASE_USE_SERVICE_ROLE=true but SUPABASE_SERVICE_ROLE_KEY is empty. "
+            "Add secret key from Supabase Dashboard -> API Keys to .env, or set "
+            "SUPABASE_USE_SERVICE_ROLE=false and run supabase/fix_api_access.sql"
+        )
+
     if publishable:
         return publishable, "publishable"
 

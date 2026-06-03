@@ -74,8 +74,9 @@ async def health_check():
         "supabase_url": os.getenv("SUPABASE_URL"),
         "supabase_key_mode": get_key_mode(),
         "hint": (
-            "Supabase connected but tables are empty. In Supabase SQL Editor run: "
-            "schema.sql → seed.sql → policies.sql (same project as SUPABASE_URL)."
+            "Supabase connected but API sees 0 rows. SQL Editor may show data (admin bypasses RLS). "
+            "Run supabase/policies.sql in the SAME project as SUPABASE_URL, then restart backend. "
+            "Or set SUPABASE_SERVICE_ROLE_KEY + SUPABASE_USE_SERVICE_ROLE=true in .env for local dev."
             if supabase_empty
             else None
         ),

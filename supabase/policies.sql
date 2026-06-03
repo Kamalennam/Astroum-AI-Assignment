@@ -48,3 +48,11 @@ DROP POLICY IF EXISTS "audit_select" ON audit_log;
 DROP POLICY IF EXISTS "audit_insert" ON audit_log;
 CREATE POLICY "audit_select" ON audit_log FOR SELECT USING (true);
 CREATE POLICY "audit_insert" ON audit_log FOR INSERT WITH CHECK (true);
+
+-- ============================================================
+-- GRANTS — required when tables were created via schema.sql
+-- Without these, anon/publishable key gets 0 rows even with policies.
+-- ============================================================
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO service_role;
